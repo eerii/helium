@@ -497,3 +497,4 @@ helium/windows/updater/register.patch
 helium/windows/updater/helper.patch
 helium/windows/updater/update-notifications.patch
 helium/ui/workspaces.patch
+helium/ui/workspaces-ui.patch

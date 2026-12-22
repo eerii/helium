@@ -1,0 +1,107 @@
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -175,6 +175,14 @@
+       gfx::Insets::TLBR(kBottomContainerGap, region_horizontal_padding,
+                         0, region_horizontal_padding));
+ 
++  workspace_switcher_view_ = content_area_view_->AddChildViewAt(
++      std::make_unique<HeliumWorkspaceSwitcherView>(
++          browser_view->browser()),
++      *content_area_view_->GetIndexOf(bottom_button_container_) + 1);
++  workspace_switcher_view_->SetProperty(
++      views::kMarginsKey,
++      gfx::Insets::TLBR(kBottomContainerGap, 0, 0, 0));
++
+   gemini_button_ =
+       content_area_view_->AddChildView(std::make_unique<views::View>());
+ 
+@@ -948,15 +956,22 @@
+ 
+ gfx::Rect VerticalTabStripRegionView::GetTabStripDraggableBounds() const {
+   // Tabs should be draggable from the top of the tab strip to the bottom of the
+-  // tab strip's max size, saving space for the bottom button container and
+-  // padding.
++  // tab strip's max size, saving space for the workspace bar, bottom button
++  // container and padding.
+   gfx::Rect tab_strip_draggable_bounds = tab_strip_view()->GetBoundsInScreen();
++  int bottom_chrome = bottom_button_container_->GetMinimumSize().height();
++  if (workspace_switcher_view_ && workspace_switcher_view_->GetVisible()) {
++    bottom_chrome +=
++        std::max(workspace_switcher_view_->height(),
++                 workspace_switcher_view_->GetPreferredSize().height()) +
++        kBottomContainerGap;
++  }
+   tab_strip_draggable_bounds.set_height(
+-      GetBoundsInScreen().bottom() -
+-      bottom_button_container_->GetMinimumSize().height() -
+-      GetLayoutConstant(
+-          LayoutConstant::kVerticalTabStripUncollapsedVerticalPadding) -
+-      tab_strip_draggable_bounds.y());
++      std::max(0, GetBoundsInScreen().bottom() - bottom_chrome -
++                      GetLayoutConstant(
++                          LayoutConstant::
++                              kVerticalTabStripUncollapsedVerticalPadding) -
++                      tab_strip_draggable_bounds.y()));
+   return tab_strip_draggable_bounds;
+ }
+ 
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
+@@ -23,6 +23,7 @@
+ #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.h"
+ #include "chrome/browser/ui/views/tabs/organizer/organizer_panel_host.h"
+ #include "chrome/browser/ui/views/tabs/shared/drop_arrow.h"
++#include "chrome/browser/ui/views/tabs/vertical/helium_workspace_switcher_view.h"
+ #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_expand_on_hover_lock.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "ui/base/interaction/element_tracker.h"
+@@ -239,6 +240,7 @@
+   gfx::Insets interior_margin_;
+ 
+   raw_ptr<VerticalTabStripBottomContainer> bottom_button_container_ = nullptr;
++  raw_ptr<HeliumWorkspaceSwitcherView> workspace_switcher_view_ = nullptr;
+   raw_ptr<views::View> gemini_button_ = nullptr;
+   raw_ptr<views::ResizeArea> resize_area_ = nullptr;
+   raw_ptr<ShadowFrameView> shadow_frame_ = nullptr;
+--- a/chrome/browser/ui/views/tabs/vertical/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/vertical/BUILD.gn
+@@ -7,6 +7,7 @@
+ 
+ source_set("vertical") {
+   sources = [
++    "helium_workspace_switcher_view.h",
+     "top_container_button.h",
+     "vertical_new_tab_button.h",
+     "vertical_tab_strip_bottom_container.h",
+@@ -30,13 +31,16 @@
+     "//chrome/browser/ui/views/tabs/shared",
+     "//components/tabs:impl",
+     "//ui/base/metadata",
++    "//ui/base/mojom",
+     "//ui/gfx/geometry",
++    "//ui/menus",
+     "//ui/views",
+   ]
+ }
+ 
+ source_set("impl") {
+   sources = [
++    "helium_workspace_switcher_view.cc",
+     "top_container_button.cc",
+     "vertical_new_tab_button.cc",
+     "vertical_tab_strip_bottom_container.cc",
+@@ -91,12 +95,14 @@
+     "//ui/base/clipboard",
+     "//ui/base/dragdrop:types",
+     "//ui/base/metadata",
++    "//ui/base/mojom",
+     "//ui/color",
+     "//ui/compositor",
+     "//ui/display",
+     "//ui/events",
+     "//ui/gfx",
+     "//ui/gfx/geometry",
++    "//ui/menus",
+     "//ui/views",
+   ]
+ 
