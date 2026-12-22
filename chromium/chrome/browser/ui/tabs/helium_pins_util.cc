@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <optional>
 #include <set>
+#include <string>
 #include <utility>
 
 #include "base/functional/bind.h"
@@ -23,6 +24,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/helium_pins_service.h"
 #include "chrome/browser/ui/tabs/helium_pins_tab_controller.h"
+#include "chrome/browser/ui/tabs/helium_workspaces_util.h"
 #include "chrome/browser/ui/tabs/pinned_tab_service_factory.h"
 #include "chrome/browser/ui/tabs/tab_close_types_data.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -90,10 +92,12 @@ void MaybeCloseWindow(base::WeakPtr<BrowserWindowInterface> browser) {
 // Returns the tab to activate instead of the closing ones: the most recently
 // used unpinned tab, else the most recently used loaded pin. Tabs that would
 // show a hibernated pin are skipped, as are foreground tabs, so the active
-// split doesn't stay in front.
+// split doesn't stay in front. Pins are global, unpinned tabs are limited to
+// workspace_id.
 tabs::TabInterface* FindReplacementTab(
     TabStripModel* model,
-    const std::set<tabs::TabInterface*>& closing) {
+    const std::set<tabs::TabInterface*>& closing,
+    const std::string& workspace_id) {
   // Unpinned tabs rank above pins, more recently used tabs above others.
   auto rank = [](tabs::TabInterface* tab) {
     return std::pair(!tab->IsPinned(),
@@ -105,7 +109,9 @@ tabs::TabInterface* FindReplacementTab(
     tabs::TabInterface* const tab = model->GetTabAtIndex(index);
     if (closing.contains(tab) || model->IsTabInForeground(index) ||
         model->IsTabCollapsed(index) ||
-        WouldShowHibernatedPin(*model, index)) {
+        WouldShowHibernatedPin(*model, index) ||
+        (!tab->IsPinned() &&
+         helium_workspaces::GetWorkspaceId(tab) != workspace_id)) {
       continue;
     }
 
@@ -243,7 +249,10 @@ bool ActivateReplacementTab(BrowserWindowInterface* browser,
     return true;
   }
 
-  if (tabs::TabInterface* replacement = FindReplacementTab(model, closing)) {
+  const std::string workspace_id =
+      helium_workspaces::GetWorkspaceId(active);
+  if (tabs::TabInterface* replacement =
+          FindReplacementTab(model, closing, workspace_id)) {
     model->ActivateTab(replacement);
   } else if (keep_window || HasLoadedPin(model, closing) ||
              KeepsWindowsWithoutTabs()) {
@@ -331,11 +340,28 @@ bool IsOutsidePin(tabs::TabInterface* tab, const GURL& url) {
 std::vector<tabs::TabHandle> HandleUserClosingTabs(
     BrowserWindowInterface* browser,
     std::vector<tabs::TabHandle> tab_handles) {
+  TabStripModel* const model = browser->GetTabStripModel();
+  if (!tab_handles.empty()) {
+    const std::string workspace_id =
+        helium_workspaces::GetActiveWorkspaceId(browser);
+    const std::vector<tabs::TabInterface*> workspace_tabs =
+        helium_workspaces::GetTabsForWorkspace(model, workspace_id,
+                                               /*include_pins=*/true);
+    const bool closes_last_in_workspace =
+        !workspace_tabs.empty() &&
+        std::ranges::all_of(workspace_tabs, [&](tabs::TabInterface* tab) {
+          return std::ranges::contains(tab_handles, tab->GetHandle());
+        });
+    if (closes_last_in_workspace) {
+      // The window stays open with a fresh tab in the active workspace.
+      chrome::AddTabAt(browser, GURL(), /*index=*/-1, /*foreground=*/true);
+    }
+  }
+
   if (!HasPersistentPins(browser)) {
     return tab_handles;
   }
 
-  TabStripModel* const model = browser->GetTabStripModel();
   std::set<tabs::TabInterface*> closing;
   std::set<tabs::TabInterface*> pins;
   for (tabs::TabHandle handle : tab_handles) {

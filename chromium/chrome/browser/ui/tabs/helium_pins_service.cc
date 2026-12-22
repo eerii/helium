@@ -31,6 +31,8 @@
 #include "chrome/browser/ui/tabs/helium_pins_list.h"
 #include "chrome/browser/ui/tabs/helium_pins_tab_controller.h"
 #include "chrome/browser/ui/tabs/helium_pins_util.h"
+#include "chrome/browser/ui/tabs/helium_workspace_tab_controller.h"
+#include "chrome/browser/ui/tabs/helium_workspaces_util.h"
 #include "chrome/browser/ui/tabs/pinned_tab_service.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_delegate.h"
@@ -133,10 +135,19 @@ bool IsPreferredCopy(tabs::TabInterface* tab, tabs::TabInterface* other) {
          !IsHibernated(tab->GetContents());
 }
 
+void SetTabWorkspaceToActive(tabs::TabInterface& tab) {
+  if (helium_workspaces::HeliumWorkspaceTabController* const workspace =
+          helium_workspaces::HeliumWorkspaceTabController::From(&tab)) {
+    workspace->SetWorkspaceId(helium_workspaces::GetActiveWorkspaceId(
+        tab.GetBrowserWindowInterface()));
+  }
+}
+
 // Unlinks a copy of a pin from the pin list and makes it a regular tab.
 void UnpinCopy(HeliumPinsTabController* copy) {
-  copy->ClearPin();
   tabs::TabInterface& tab = copy->tab();
+  SetTabWorkspaceToActive(tab);
+  copy->ClearPin();
   TabStripModel* const model =
       tab.GetBrowserWindowInterface()->GetTabStripModel();
   model->SetTabPinned(model->GetIndexOfTab(&tab), false);
@@ -155,6 +166,7 @@ void UnpinCopies(std::vector<HeliumPinsTabController*> copies) {
   for (HeliumPinsTabController* copy : copies) {
     CHECK_EQ(copy->tab().GetBrowserWindowInterface()->GetTabStripModel(),
              model);
+    SetTabWorkspaceToActive(copy->tab());
     copy->ClearPin();
     indices.push_back(model->GetIndexOfTab(&copy->tab()));
   }
@@ -673,6 +685,7 @@ void HeliumPinsService::RemovePin(tabs::TabInterface* tab) {
 
   const std::string id = controller->pin_id();
   controller->ClearPin();
+  SetTabWorkspaceToActive(*tab);
   UnpinEverywhere(id, tab->GetBrowserWindowInterface());
 }
 
